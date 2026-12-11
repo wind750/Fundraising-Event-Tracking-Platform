@@ -1122,17 +1122,19 @@ with t_cycle:
 
     # --- 🌙 月亮週期時間窗（時間提醒，不是交易訊號） ---
     st.divider()
-    st.markdown("### 🌙 月亮週期時間窗：標普 500 × 一年／三分之一年月亮週期")
+    st.markdown("### 🌙 月亮週期時間窗：標普 500 × MTD（一年）／ITD（四個月亮月）")
     st.caption(
         "時間提醒用途：告訴你今天離下一個週期節點還有幾天、是否落在時間窗內。⚠️ 不是買賣訊號，也沒有經過回測驗證。"
-        "節點日期照作者圖上標註（[原文](https://time-price-research-astrofin.blogspot.com/2026/12/s-500-vs-one-and-four-year-lunar-cycles.html)），"
-        "作者還沒給的節點用作者節點的平均間隔推算，並標成「推算」。"
+        "MTD 節點照作者圖上標註（[原文](https://time-price-research-astrofin.blogspot.com/2026/12/s-500-vs-one-and-four-year-lunar-cycles.html)），"
+        "作者還沒給的用平均間隔推算並標「推算」；ITD 轉折點照作者規則由滿月時刻自動計算"
+        "（[原文](https://time-price-research-astrofin.blogspot.com/2026/11/2027-intermediate-term-delta-points.html)）。"
     )
     try:
         lunar_author = lc.load_author_nodes()
+        lunar_polarity = lc.load_itd_polarity()
     except Exception as exc:  # 節點檔遺失或格式錯誤時只停用本區塊，不拖垮整個 tab
-        lunar_author = pd.DataFrame()
-        st.warning(f"無法讀取月亮週期節點檔 lunar_cycle_data/nodes.csv：{exc}")
+        lunar_author, lunar_polarity = pd.DataFrame(), {}
+        st.warning(f"無法讀取月亮週期資料檔 lunar_cycle_data/：{exc}")
 
     sp500_close = sp500_hist_df.dropna() if isinstance(sp500_hist_df, pd.Series) else pd.Series(dtype=float)
     if not lunar_author.empty and not sp500_close.empty:
@@ -1140,10 +1142,11 @@ with t_cycle:
             sp500_close.index = sp500_close.index.tz_localize(None)
         lc_cols = st.columns([1, 1])
         with lc_cols[0]:
-            lunar_window = st.slider("時間窗：節點前後幾個日曆天", 3, 21, 7, key="lunar_window_days")
+            lunar_window = st.slider("時間窗：節點前後幾個日曆天", 1, 14, lc.ITD_WINDOW_DAYS, key="lunar_window_days",
+                                     help="作者 ITD 轉折點的容許誤差是 ±4 個日曆天。")
         with lc_cols[1]:
             lunar_back = st.slider("往前顯示幾個 MTD 週期", 2, 12, 2, key="lunar_back_cycles",
-                                   help="作者只給 2024 年起的節點；更早的節點全部是推算。")
+                                   help="作者只給 2024 年起的 MTD 節點；更早的 MTD 節點全部是推算。")
 
         lunar_today = pd.Timestamp(datetime.now(tw_tz)).tz_localize(None).normalize()
         lunar_gap = lc.projection_interval_days(lunar_author["datetime"])
@@ -1152,43 +1155,69 @@ with t_cycle:
             start=min(lunar_author["datetime"].iloc[0], lunar_today) - pd.Timedelta(days=lunar_gap * (lunar_back + 1)),
             end=lunar_today + pd.Timedelta(days=lunar_gap * 2),
         )
-        lunar_itd = lc.build_itd_nodes(lunar_mtd)
+        lunar_itd = lc.build_itd_points(lunar_mtd["date"].iloc[0], lunar_mtd["date"].iloc[-1], lunar_polarity)
         lunar_status = lc.cycle_status(lunar_today, lunar_mtd, lunar_itd, window_days=lunar_window)
-        s_mtd, s_itd = lunar_status["mtd"], lunar_status["itd"]
+        s_mtd, s_itd, s_round = lunar_status["mtd"], lunar_status["itd"], lunar_status["itd_cycle"]
 
-        def _lunar_label(ts, projected):
-            weekday = "一二三四五六日"[ts.weekday()]
-            return f"{ts:%Y-%m-%d}（{weekday}）" + ("・推算" if projected else "")
+        def _weekday(ts):
+            return "一二三四五六日"[ts.weekday()]
 
+        def _lunar_label(ts, projected=False):
+            return f"{ts:%Y-%m-%d}（{_weekday(ts)}）" + ("・推算" if projected else "")
+
+        def _pol_text(row):
+            pol = row["polarity"]
+            if pol == "未定":
+                return "高低未定"
+            return f"{pol}點" + ("（可能反轉）" if row["may_invert"] else "")
+
+        nxt = s_itd["next_point"]
         m1, m2, m3 = st.columns(3)
         m1.metric(
-            "下一個 MTD 節點（大週期）",
+            "下一個 MTD 節點（一年週期）",
             _lunar_label(s_mtd["next"], s_mtd["next_projected"]),
             f"還有 {s_mtd['days_to_next']} 天", delta_color="off",
         )
         m2.metric(
-            "下一個 ITD 節點（小週期）",
-            _lunar_label(s_itd["next"], s_itd["next_projected"]),
+            f"下一個 ITD 轉折點：#{nxt['point']}・{_pol_text(nxt)}",
+            _lunar_label(nxt["date"]),
             f"還有 {s_itd['days_to_next']} 天", delta_color="off",
         )
         if lunar_status["resonance"]:
-            lunar_state = "🔴 MTD＋ITD 共振時間窗"
+            lunar_state = "🔴 MTD＋ITD 共振"
         elif s_itd["in_window"]:
             lunar_state = "🟠 ITD 時間窗內"
+        elif s_mtd["in_window"]:
+            lunar_state = "🟡 MTD 時間窗內"
         else:
             lunar_state = "⚪ 不在時間窗"
         m3.metric(f"目前狀態（±{lunar_window} 天）", lunar_state)
+        last_pt = s_itd["last_point"]
         st.caption(
             f"MTD 週期第 {s_mtd['days_since_last']} / {s_mtd['length']} 天（{s_mtd['progress']:.0%}）；"
-            f"ITD 週期第 {s_itd['days_since_last']} / {s_itd['length']} 天（{s_itd['progress']:.0%}，上一個 ITD 節點 {s_itd['last']:%Y-%m-%d}）。"
-            "MTD 節點本身也是 ITD 節點，所以「共振」＝靠近 MTD 節點。"
+            f"本輪 ITD（#1＝{s_round['last']:%Y-%m-%d}）第 {s_round['days_since_last']} / {s_round['length']} 天（{s_round['progress']:.0%}）；"
+            f"上一個 ITD 轉折點 #{last_pt['point']} {last_pt['date']:%Y-%m-%d}（{_pol_text(last_pt)}）。"
+            "「共振」＝同時落在 MTD 節點與 ITD 轉折點的時間窗內。"
         )
 
-        # 顯示範圍：今天所在 MTD 區間往前 lunar_back 段，到下一個 MTD 節點後半個 ITD
+        upcoming = lc.upcoming_itd_points(lunar_itd, lunar_today, count=12)
+        with st.expander(f"🗓️ 接下來 12 個 ITD 轉折點（時間窗 ±{lunar_window} 天）", expanded=False):
+            st.dataframe(
+                pd.DataFrame({
+                    "點": [f"#{p}" for p in upcoming["point"]],
+                    "日期": [_lunar_label(d) for d in upcoming["date"]],
+                    "高低": [_pol_text(r) for _, r in upcoming.iterrows()],
+                    "還有幾天": upcoming["days_away"].to_numpy(),
+                    "依據滿月（美東）": [f"{d:%Y-%m-%d %H:%M}" for d in upcoming["full_moon"]],
+                }),
+                hide_index=True, use_container_width=True,
+            )
+
+        # 顯示範圍：今天所在 MTD 區間往前 lunar_back 段，到下一個 MTD 節點後約 40 天
         mtd_dates = lunar_mtd["date"].tolist()
         last_idx = max(i for i, d in enumerate(mtd_dates) if d.normalize() <= lunar_today)
         view_start = mtd_dates[max(0, last_idx - lunar_back)] - pd.Timedelta(days=lunar_gap / 3 * 0.4)
-        view_end = s_mtd["next"] + pd.Timedelta(days=lunar_gap / 3 * 0.25)
+        view_end = max(s_mtd["next"], nxt["date"]) + pd.Timedelta(days=lunar_gap / 3 * 0.35)
 
         view_px = sp500_close[(sp500_close.index >= view_start) & (sp500_close.index <= view_end)]
         if view_px.empty:
@@ -1201,11 +1230,12 @@ with t_cycle:
             y_scale = alt.Scale(domain=[y_lo, y_hi], zero=False)
 
             price_df = pd.DataFrame({"date": view_px.index, "value": view_px.to_numpy(dtype=float)})
-            in_view = lambda df, col="date": df[(df[col] >= view_start - pd.Timedelta(days=lunar_gap)) & (df[col] <= view_end + pd.Timedelta(days=lunar_gap))]
+            pad = pd.Timedelta(days=lunar_gap)
+            in_view = lambda df: df[(df["date"] >= view_start - pad) & (df["date"] <= view_end + pad)]
             mtd_view = in_view(lunar_mtd)
-            itd_view = in_view(lunar_itd)
+            itd_starts = in_view(lunar_itd[lunar_itd["point"] == 1])
             mtd_arcs = lc.arc_points(mtd_view["date"], base=y_lo, height=0.28 * p_rng)
-            itd_arcs = lc.arc_points(itd_view["date"], base=y_lo, height=0.10 * p_rng)
+            itd_arcs = lc.arc_points(itd_starts["date"], base=y_lo, height=0.10 * p_rng)
             node_df = mtd_view[(mtd_view["date"] >= view_start) & (mtd_view["date"] <= view_end)].copy()
             # 往前顯示超過 3 段時標籤改短格式（推算與否已由線條顏色區分），避免互相重疊
             node_df["標籤"] = ([f"{d:%y-%m-%d}" for d in node_df["date"]] if lunar_back > 3
@@ -1213,14 +1243,20 @@ with t_cycle:
             node_df["來源"] = np.where(node_df["projected"], "推算", "作者標註")
             node_df["y"] = y_hi
 
+            itd_marks = lunar_itd[(lunar_itd["date"] >= view_start) & (lunar_itd["date"] <= view_end)].copy()
+            itd_marks["value"] = y_lo + 0.025 * p_rng
+            itd_marks["點"] = [f"#{p}" for p in itd_marks["point"]]
+            itd_marks["高低"] = [_pol_text(r) for _, r in itd_marks.iterrows()]
+            itd_marks["類別"] = itd_marks["polarity"].map({"低": "ITD 低點", "高": "ITD 高點"}).fillna("ITD 高低未定")
+
             retest_df = lc.retest_levels(sp500_close, lunar_mtd)
             retest_df = retest_df[(retest_df["end"] >= view_start) & (retest_df["start"] <= view_end)]
 
             next_marks = pd.DataFrame({
-                "date": [s_itd["next"], s_mtd["next"]],
+                "date": [nxt["date"], s_mtd["next"]],
                 "value": [y_lo + 0.16 * p_rng, y_lo + 0.22 * p_rng],
-                "說明": ["下一個 ITD 節點", "下一個 MTD 節點"],
-            }).drop_duplicates(subset=["date"], keep="last")
+                "說明": [f"下一個 ITD 轉折點 #{nxt['point']}", "下一個 MTD 節點"],
+            })
 
             # 橫軸刻度改繁體中文：一月顯示「2025年」，其他月份顯示「4月」
             lunar_x_axis = alt.Axis(labelExpr="month(datum.value) == 0 ? timeFormat(datum.value, '%Y年') : (month(datum.value) + 1) + '月'")
@@ -1233,7 +1269,7 @@ with t_cycle:
                 alt.Chart(node_df).mark_rule(strokeDash=[2, 2], clip=True).encode(
                     x=base_x,
                     color=alt.Color("來源:N", scale=alt.Scale(domain=["作者標註", "推算"], range=["#8a8a8a", "#c9a96e"]),
-                                    legend=alt.Legend(title="節點來源", orient="bottom", direction="horizontal")),
+                                    legend=alt.Legend(title="MTD 節點來源", orient="bottom", direction="horizontal")),
                     tooltip=[alt.Tooltip("標籤:N", title="MTD 節點"), "來源:N"]),
                 # 最右邊的節點標籤放在虛線左側，避免被圖表右緣切掉
                 alt.Chart(node_df.iloc[:-1]).mark_text(align="left", baseline="top", dx=4, dy=4, fontSize=11, color="#d0d0d0", clip=True).encode(
@@ -1245,6 +1281,17 @@ with t_cycle:
                     y=alt.Y("value:Q", scale=y_scale, title="標普 500"),
                     tooltip=[alt.Tooltip("date:T", title="日期", format="%Y-%m-%d"),
                              alt.Tooltip("value:Q", title="收盤", format=",.2f")]),
+                alt.Chart(itd_marks).mark_point(filled=True, size=28, clip=True).encode(
+                    x=base_x, y=alt.Y("value:Q", scale=y_scale),
+                    color=alt.Color("類別:N",
+                                    scale=alt.Scale(domain=["ITD 低點", "ITD 高點", "ITD 高低未定"],
+                                                    range=["#4fc3a1", "#e57373", "#9a9a9a"]),
+                                    legend=alt.Legend(title="ITD 轉折點", orient="bottom", direction="horizontal")),
+                    shape=alt.Shape("類別:N",
+                                    scale=alt.Scale(domain=["ITD 低點", "ITD 高點", "ITD 高低未定"],
+                                                    range=["triangle-up", "triangle-down", "circle"]),
+                                    legend=None),
+                    tooltip=["點:N", alt.Tooltip("date:T", title="日期", format="%Y-%m-%d"), "高低:N"]),
                 alt.Chart(pd.DataFrame({"date": [lunar_today]})).mark_rule(color="#e5534b", strokeWidth=1.2).encode(
                     x=base_x, tooltip=[alt.Tooltip("date:T", title="今天", format="%Y-%m-%d")]),
                 alt.Chart(next_marks).mark_point(shape="triangle-up", filled=True, size=220, color="#f5a623").encode(
@@ -1259,21 +1306,26 @@ with t_cycle:
                 layers.append(alt.Chart(retest_df).mark_text(text="Retest", dy=-8, fontSize=12, color="#d0d0d0", clip=True).encode(
                     x=alt.X("date2:T", scale=x_scale), y=alt.Y("level:Q", scale=y_scale)))
 
-            lunar_chart = alt.layer(*layers).properties(height=460).resolve_scale(color="independent")
+            lunar_chart = alt.layer(*layers).properties(height=460).resolve_scale(color="independent", shape="independent")
             st.altair_chart(lunar_chart, use_container_width=True)
             st.caption(
-                "💡 判讀：垂直虛線＝MTD 節點（大拱形），小拱形＝ITD（每段 MTD 三等分）；紅線＝今天；橘色三角＝下一個 ITD／MTD 節點。"
+                "💡 判讀：垂直虛線＝MTD 節點（大拱形）；小拱形＝ITD 輪（每 4 次滿月一輪，從 #1 到下一輪 #1）；"
+                "底部小三角＝ITD 轉折點（▲低點、▼高點、● 高低未定）；紅線＝今天；橘色大三角＝下一個 ITD 轉折點／MTD 節點。"
                 "Retest 線＝每段 MTD 區間後半段的最高收盤（只用已發生的價格）。價格為日線收盤（作者原圖為 4 小時 K）。"
             )
 
         with st.expander("📖 週期定義、節點來源與更新方式"):
             st.markdown(
                 f"""
-- **朔望月**（新月到下一次新月）＝{lc.SYNODIC_MONTH_DAYS:.4f} 天。
+- **朔望月**（滿月到下一次滿月）＝{lc.SYNODIC_MONTH_DAYS:.4f} 天。
 - **MTD**＝12 個朔望月（一個月亮年）≈ {lc.MTD_DAYS:.2f} 天；**ITD**＝4 個朔望月 ≈ {lc.ITD_DAYS:.2f} 天；**LTD**＝48 個朔望月 ≈ {lc.LTD_DAYS:.2f} 天。術語來自 Welles Wilder 的 Delta Phenomenon。
-- **作者實際節點間隔約 352～353 天，比定義值少 1～2 天**，看起來是對齊某個實際天文事件，文章沒寫是哪一個。所以推算用的是作者節點的**平均間隔 {lunar_gap:.2f} 天**，不是 {lc.MTD_DAYS:.2f} 天。
-- 作者沒有標 LTD 的起算點，本區塊暫不畫 LTD。
-- **更新方式**：作者發新圖時，把新節點加進 `lunar_cycle_data/nodes.csv`（欄位：datetime, cycle, source, note），推算節點會自動退場。
+- **MTD**：作者實際節點間隔約 352～353 天，比定義值少 1～2 天，文章沒寫依據哪個天文事件；推算用作者節點的**平均間隔 {lunar_gap:.2f} 天**。
+- **ITD**：每 4 次滿月為一輪（錨點＝2026-11-24 滿月），每輪 12 個轉折點＝滿月時刻＋固定天數：第 1 次滿月 −1／+13／+21／+28 天，第 2 次 +6／+14，第 3 次 +0／+8／+15／+23，第 4 次 +8／+17。容許誤差 ±4 個日曆天。
+- **滿月時刻**用天文公式（Meeus）自算、日期採美東時間：作者表上前 8 次滿月逐分吻合；作者表後段的小時數時區不一致，2027-09、2027-11、2028-01、2028-03 這 4 次滿月的日期比作者表早 1 天（仍在 ±4 天內）。
+- **高低**：作者只給了 2026-11 那輪 #1＝低點（奇數點低、偶數點高，只有 #2 可能反轉）；其他輪作者沒寫的標「高低未定」。作者公布新一輪 #1 高低時，加一列到 `lunar_cycle_data/itd_polarity.csv`。
+- **MTD 與 ITD 不是同一套基準**：MTD 2027-03-15 與 ITD 新一輪 #1（2027-03-21）差 6 天，本圖照實分開畫。
+- 作者沒有標 LTD 的起算點，本區塊不畫 LTD。
+- **更新 MTD**：作者發新圖時，把新節點加進 `lunar_cycle_data/nodes.csv`（欄位：datetime, cycle, source, note），推算節點會自動退場。
 """
             )
             st.dataframe(
