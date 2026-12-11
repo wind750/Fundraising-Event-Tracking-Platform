@@ -19,6 +19,7 @@ from ptt_sentiment import thermometer as ptt_th
 import twd_fx
 import tw_govbond
 import tw_foreign_flow
+import lunar_cycle as lc
 
 
 def _fresh_module(mod):
@@ -1118,6 +1119,169 @@ with t_cycle:
             st.warning(f"在所選的歷史區間內，無足夠的 {selected_month_str} 數據樣本進行疊加計算。")
     else:
         st.warning(f"無法載入 {selected_idx_str} 歷史大數據庫，請確認網路連線。")
+
+    # --- 🌙 月亮週期時間窗（時間提醒，不是交易訊號） ---
+    st.divider()
+    st.markdown("### 🌙 月亮週期時間窗：標普 500 × 一年／三分之一年月亮週期")
+    st.caption(
+        "時間提醒用途：告訴你今天離下一個週期節點還有幾天、是否落在時間窗內。⚠️ 不是買賣訊號，也沒有經過回測驗證。"
+        "節點日期照作者圖上標註（[原文](https://time-price-research-astrofin.blogspot.com/2026/12/s-500-vs-one-and-four-year-lunar-cycles.html)），"
+        "作者還沒給的節點用作者節點的平均間隔推算，並標成「推算」。"
+    )
+    try:
+        lunar_author = lc.load_author_nodes()
+    except Exception as exc:  # 節點檔遺失或格式錯誤時只停用本區塊，不拖垮整個 tab
+        lunar_author = pd.DataFrame()
+        st.warning(f"無法讀取月亮週期節點檔 lunar_cycle_data/nodes.csv：{exc}")
+
+    sp500_close = sp500_hist_df.dropna() if isinstance(sp500_hist_df, pd.Series) else pd.Series(dtype=float)
+    if not lunar_author.empty and not sp500_close.empty:
+        if sp500_close.index.tz is not None:
+            sp500_close.index = sp500_close.index.tz_localize(None)
+        lc_cols = st.columns([1, 1])
+        with lc_cols[0]:
+            lunar_window = st.slider("時間窗：節點前後幾個日曆天", 3, 21, 7, key="lunar_window_days")
+        with lc_cols[1]:
+            lunar_back = st.slider("往前顯示幾個 MTD 週期", 2, 12, 2, key="lunar_back_cycles",
+                                   help="作者只給 2024 年起的節點；更早的節點全部是推算。")
+
+        lunar_today = pd.Timestamp(datetime.now(tw_tz)).tz_localize(None).normalize()
+        lunar_gap = lc.projection_interval_days(lunar_author["datetime"])
+        lunar_mtd = lc.build_mtd_nodes(
+            lunar_author["datetime"],
+            start=min(lunar_author["datetime"].iloc[0], lunar_today) - pd.Timedelta(days=lunar_gap * (lunar_back + 1)),
+            end=lunar_today + pd.Timedelta(days=lunar_gap * 2),
+        )
+        lunar_itd = lc.build_itd_nodes(lunar_mtd)
+        lunar_status = lc.cycle_status(lunar_today, lunar_mtd, lunar_itd, window_days=lunar_window)
+        s_mtd, s_itd = lunar_status["mtd"], lunar_status["itd"]
+
+        def _lunar_label(ts, projected):
+            weekday = "一二三四五六日"[ts.weekday()]
+            return f"{ts:%Y-%m-%d}（{weekday}）" + ("・推算" if projected else "")
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric(
+            "下一個 MTD 節點（大週期）",
+            _lunar_label(s_mtd["next"], s_mtd["next_projected"]),
+            f"還有 {s_mtd['days_to_next']} 天", delta_color="off",
+        )
+        m2.metric(
+            "下一個 ITD 節點（小週期）",
+            _lunar_label(s_itd["next"], s_itd["next_projected"]),
+            f"還有 {s_itd['days_to_next']} 天", delta_color="off",
+        )
+        if lunar_status["resonance"]:
+            lunar_state = "🔴 MTD＋ITD 共振時間窗"
+        elif s_itd["in_window"]:
+            lunar_state = "🟠 ITD 時間窗內"
+        else:
+            lunar_state = "⚪ 不在時間窗"
+        m3.metric(f"目前狀態（±{lunar_window} 天）", lunar_state)
+        st.caption(
+            f"MTD 週期第 {s_mtd['days_since_last']} / {s_mtd['length']} 天（{s_mtd['progress']:.0%}）；"
+            f"ITD 週期第 {s_itd['days_since_last']} / {s_itd['length']} 天（{s_itd['progress']:.0%}，上一個 ITD 節點 {s_itd['last']:%Y-%m-%d}）。"
+            "MTD 節點本身也是 ITD 節點，所以「共振」＝靠近 MTD 節點。"
+        )
+
+        # 顯示範圍：今天所在 MTD 區間往前 lunar_back 段，到下一個 MTD 節點後半個 ITD
+        mtd_dates = lunar_mtd["date"].tolist()
+        last_idx = max(i for i, d in enumerate(mtd_dates) if d.normalize() <= lunar_today)
+        view_start = mtd_dates[max(0, last_idx - lunar_back)] - pd.Timedelta(days=lunar_gap / 3 * 0.4)
+        view_end = s_mtd["next"] + pd.Timedelta(days=lunar_gap / 3 * 0.25)
+
+        view_px = sp500_close[(sp500_close.index >= view_start) & (sp500_close.index <= view_end)]
+        if view_px.empty:
+            st.info("ℹ️ 顯示範圍內沒有標普 500 價格資料。")
+        else:
+            p_lo, p_hi = float(view_px.min()), float(view_px.max())
+            p_rng = max(p_hi - p_lo, 1.0)
+            y_lo, y_hi = p_lo - 0.32 * p_rng, p_hi + 0.13 * p_rng
+            x_scale = alt.Scale(domain=[view_start.isoformat(), view_end.isoformat()])
+            y_scale = alt.Scale(domain=[y_lo, y_hi], zero=False)
+
+            price_df = pd.DataFrame({"date": view_px.index, "value": view_px.to_numpy(dtype=float)})
+            in_view = lambda df, col="date": df[(df[col] >= view_start - pd.Timedelta(days=lunar_gap)) & (df[col] <= view_end + pd.Timedelta(days=lunar_gap))]
+            mtd_view = in_view(lunar_mtd)
+            itd_view = in_view(lunar_itd)
+            mtd_arcs = lc.arc_points(mtd_view["date"], base=y_lo, height=0.28 * p_rng)
+            itd_arcs = lc.arc_points(itd_view["date"], base=y_lo, height=0.10 * p_rng)
+            node_df = mtd_view[(mtd_view["date"] >= view_start) & (mtd_view["date"] <= view_end)].copy()
+            # 往前顯示超過 3 段時標籤改短格式（推算與否已由線條顏色區分），避免互相重疊
+            node_df["標籤"] = ([f"{d:%y-%m-%d}" for d in node_df["date"]] if lunar_back > 3
+                              else [_lunar_label(d, p) for d, p in zip(node_df["date"], node_df["projected"])])
+            node_df["來源"] = np.where(node_df["projected"], "推算", "作者標註")
+            node_df["y"] = y_hi
+
+            retest_df = lc.retest_levels(sp500_close, lunar_mtd)
+            retest_df = retest_df[(retest_df["end"] >= view_start) & (retest_df["start"] <= view_end)]
+
+            next_marks = pd.DataFrame({
+                "date": [s_itd["next"], s_mtd["next"]],
+                "value": [y_lo + 0.16 * p_rng, y_lo + 0.22 * p_rng],
+                "說明": ["下一個 ITD 節點", "下一個 MTD 節點"],
+            }).drop_duplicates(subset=["date"], keep="last")
+
+            # 橫軸刻度改繁體中文：一月顯示「2025年」，其他月份顯示「4月」
+            lunar_x_axis = alt.Axis(labelExpr="month(datum.value) == 0 ? timeFormat(datum.value, '%Y年') : (month(datum.value) + 1) + '月'")
+            base_x = alt.X("date:T", title=None, scale=x_scale, axis=lunar_x_axis)
+            layers = [
+                alt.Chart(mtd_arcs).mark_line(strokeDash=[2, 3], color="#9a9a9a", clip=True).encode(
+                    x=base_x, y=alt.Y("value:Q", scale=y_scale), detail="arc_id:N"),
+                alt.Chart(itd_arcs).mark_line(strokeDash=[2, 3], color="#9a9a9a", opacity=0.7, clip=True).encode(
+                    x=base_x, y=alt.Y("value:Q", scale=y_scale), detail="arc_id:N"),
+                alt.Chart(node_df).mark_rule(strokeDash=[2, 2], clip=True).encode(
+                    x=base_x,
+                    color=alt.Color("來源:N", scale=alt.Scale(domain=["作者標註", "推算"], range=["#8a8a8a", "#c9a96e"]),
+                                    legend=alt.Legend(title="節點來源", orient="bottom", direction="horizontal")),
+                    tooltip=[alt.Tooltip("標籤:N", title="MTD 節點"), "來源:N"]),
+                # 最右邊的節點標籤放在虛線左側，避免被圖表右緣切掉
+                alt.Chart(node_df.iloc[:-1]).mark_text(align="left", baseline="top", dx=4, dy=4, fontSize=11, color="#d0d0d0", clip=True).encode(
+                    x=base_x, y=alt.Y("y:Q", scale=y_scale), text="標籤:N"),
+                alt.Chart(node_df.iloc[-1:]).mark_text(align="right", baseline="top", dx=-4, dy=4, fontSize=11, color="#d0d0d0", clip=True).encode(
+                    x=base_x, y=alt.Y("y:Q", scale=y_scale), text="標籤:N"),
+                alt.Chart(price_df).mark_line(strokeWidth=1.4, clip=True).encode(
+                    x=base_x,
+                    y=alt.Y("value:Q", scale=y_scale, title="標普 500"),
+                    tooltip=[alt.Tooltip("date:T", title="日期", format="%Y-%m-%d"),
+                             alt.Tooltip("value:Q", title="收盤", format=",.2f")]),
+                alt.Chart(pd.DataFrame({"date": [lunar_today]})).mark_rule(color="#e5534b", strokeWidth=1.2).encode(
+                    x=base_x, tooltip=[alt.Tooltip("date:T", title="今天", format="%Y-%m-%d")]),
+                alt.Chart(next_marks).mark_point(shape="triangle-up", filled=True, size=220, color="#f5a623").encode(
+                    x=base_x, y=alt.Y("value:Q", scale=y_scale),
+                    tooltip=["說明:N", alt.Tooltip("date:T", title="日期", format="%Y-%m-%d")]),
+            ]
+            if not retest_df.empty:
+                retest_df = retest_df.assign(date=retest_df["start"], date2=retest_df["end"])
+                layers.append(alt.Chart(retest_df).mark_rule(color="#bdbdbd", strokeWidth=1.3, clip=True).encode(
+                    x=base_x, x2="date2:T", y=alt.Y("level:Q", scale=y_scale),
+                    tooltip=[alt.Tooltip("level:Q", title="Retest（後半段最高收盤）", format=",.2f")]))
+                layers.append(alt.Chart(retest_df).mark_text(text="Retest", dy=-8, fontSize=12, color="#d0d0d0", clip=True).encode(
+                    x=alt.X("date2:T", scale=x_scale), y=alt.Y("level:Q", scale=y_scale)))
+
+            lunar_chart = alt.layer(*layers).properties(height=460).resolve_scale(color="independent")
+            st.altair_chart(lunar_chart, use_container_width=True)
+            st.caption(
+                "💡 判讀：垂直虛線＝MTD 節點（大拱形），小拱形＝ITD（每段 MTD 三等分）；紅線＝今天；橘色三角＝下一個 ITD／MTD 節點。"
+                "Retest 線＝每段 MTD 區間後半段的最高收盤（只用已發生的價格）。價格為日線收盤（作者原圖為 4 小時 K）。"
+            )
+
+        with st.expander("📖 週期定義、節點來源與更新方式"):
+            st.markdown(
+                f"""
+- **朔望月**（新月到下一次新月）＝{lc.SYNODIC_MONTH_DAYS:.4f} 天。
+- **MTD**＝12 個朔望月（一個月亮年）≈ {lc.MTD_DAYS:.2f} 天；**ITD**＝4 個朔望月 ≈ {lc.ITD_DAYS:.2f} 天；**LTD**＝48 個朔望月 ≈ {lc.LTD_DAYS:.2f} 天。術語來自 Welles Wilder 的 Delta Phenomenon。
+- **作者實際節點間隔約 352～353 天，比定義值少 1～2 天**，看起來是對齊某個實際天文事件，文章沒寫是哪一個。所以推算用的是作者節點的**平均間隔 {lunar_gap:.2f} 天**，不是 {lc.MTD_DAYS:.2f} 天。
+- 作者沒有標 LTD 的起算點，本區塊暫不畫 LTD。
+- **更新方式**：作者發新圖時，把新節點加進 `lunar_cycle_data/nodes.csv`（欄位：datetime, cycle, source, note），推算節點會自動退場。
+"""
+            )
+            st.dataframe(
+                lunar_author.assign(datetime=lunar_author["datetime"].dt.strftime("%Y-%m-%d %H:%M")),
+                hide_index=True, use_container_width=True,
+            )
+    elif not lunar_author.empty:
+        st.warning("無法載入標普 500 歷史價格，月亮週期圖暫停顯示。")
 
 # --- Tab 1.2: 🌊 長波環境儀 ---
 with t_wave:
