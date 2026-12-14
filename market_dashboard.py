@@ -9,7 +9,6 @@ import json
 import zipfile
 import io
 import re
-from deep_translator import GoogleTranslator
 import altair as alt
 
 import seasonal_lib as sl
@@ -813,9 +812,9 @@ def calculate_hurst_exponent(time_series, max_lag=100):
 # ==========================================
 # 4. 介面分頁 (依大至小宏觀視野重組)
 # ==========================================
-t_cycle, t_wave, t_ind, t_war, t_hurst, t1, t3, t5, t_crash, t2, t_ptt, t4, t_poly = st.tabs([
+t_cycle, t_wave, t_ind, t_war, t_hurst, t1, t3, t5, t_crash, t2, t_ptt, t4 = st.tabs([
     "🗓️ 歷史週期", "🌊 長波環境儀", "🏭 週期×產業", "⚔️ 戰爭週期雷達", "📊 赫斯特循環", "💀 AI 資金",
-    "🚀 風險雷達", "📈 主要市場", "🚨 極端背離雷達", "🇹🇼 台股戰略", "🌡️ 股民溫度計", "💎 半導體", "🔮 真金白銀"
+    "🚀 風險雷達", "📈 主要市場", "🚨 極端背離雷達", "🇹🇼 台股戰略", "🌡️ 股民溫度計", "💎 半導體"
 ])
 
 # --- Tab 1: 🗓️ 歷史週期 (原 Tab 8) ---
@@ -3853,50 +3852,6 @@ with t4:
                 column_config={"_c": None, "近20日走勢": st.column_config.ImageColumn(
                     "近 20 日走勢（收盤價，顏色同 RS 底色）", width=460)},
             )
-
-# --- Tab 10: 🔮 真金白銀 (原 Tab 6) ---
-with t_poly:
-    st.subheader("🔮 真金白銀下注預測")
-    @st.cache_data(ttl=300)
-    def fetch_manifold_events_filtered():
-        try:
-            url = "https://api.manifold.markets/v0/search-markets?term=&sort=volume&filter=open&limit=100"
-            res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
-            if res.status_code != 200:
-                url = "https://api.manifold.markets/v0/markets?limit=500"
-                res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
-            if res.status_code == 200:
-                markets = res.json()
-                noise = ["coin", "flip", "heads", "tails", "random", "test"]
-                filtered = [m for m in markets if m.get('outcomeType') == 'BINARY' and m.get('volume', 0) > 3000 and not any(kw in m.get('question', '').lower() for kw in noise)]
-                return sorted(filtered, key=lambda x: x.get('volume', 0), reverse=True)[:5]
-            return []
-        except: return []
-
-    events_data = fetch_manifold_events_filtered()
-    st.caption("資料源：Manifold Markets。成交量單位 Ṁ＝Manifold 平台遊戲幣（mana），不是美元。")
-    if not events_data:
-        st.warning("⚠️ 目前抓不到 Manifold 預測市場資料（可能是連線失敗，或沒有符合條件的市場），本分頁暫無內容；請稍後重新整理。")
-    if events_data:
-        translator = GoogleTranslator(source='en', target='zh-TW')
-        for event in events_data:
-            title_en = event.get('question', '未知事件')
-            prob_yes = event.get('probability', 0)
-            vol = int(event.get('volume', 0))
-            if prob_yes is None: continue
-            try: title_zh = translator.translate(title_en)
-            except: title_zh = title_en
-            st.markdown(f"#### 🏷️ {title_zh}")
-            st.caption(f"原文: {title_en} | 💰 總量: Ṁ{vol:,}")
-            
-            c1, c2 = st.columns([1, 4])
-            with c1: st.metric("Yes", f"{round(prob_yes*100, 1)}%", delta_color="off")
-            with c2: st.progress(min(1.0, max(0.0, prob_yes)))
-            
-            c3, c4 = st.columns([1, 4])
-            with c3: st.metric("No", f"{round((1-prob_yes)*100, 1)}%", delta_color="off")
-            with c4: st.progress(min(1.0, max(0.0, 1-prob_yes)))
-            st.write("---")
 
 # --- Tab: 🌡️ 股民溫度計（PTT Stock 版盤中／盤後閒聊情緒）---
 @st.cache_data(ttl=900, show_spinner=False)
