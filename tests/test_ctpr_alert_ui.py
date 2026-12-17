@@ -70,3 +70,27 @@ render_timeline(st,pd.DataFrame([{'類型':'轉折候選','起日':date(2027,2,1
     assert not app.exception
     assert any('2027-02-19 ～ 2027-02-25' in x.value for x in app.markdown)
     assert any('2027-02-23' in x.value for x in app.markdown)
+
+
+def test_taiwan_direction_markers():
+    from cycle_turning_radar import direction_marker, reminder_marker
+    assert direction_marker('up')=='🔴'
+    assert direction_marker('down')=='🟢'
+    assert reminder_marker('留意上漲後轉弱／回檔')=='🟢'
+    assert reminder_marker('留意下跌／回檔')=='🟢'
+    assert reminder_marker('留意下跌後轉強／反彈')=='🔴'
+    assert reminder_marker('留意上漲／反彈')=='🔴'
+    assert reminder_marker('其他')=='⚪'
+
+def test_reference_colors_and_no_research_banner():
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_string("""
+import streamlit as st
+import pandas as pd
+from cycle_turning_radar import render
+render(st,pd.Series(dtype=float))
+""").run(timeout=30)
+    assert not app.exception
+    assert not any('歷史轉折命中率' in x.value for x in app.warning)
+    assert any('🟢 2026/12/10' in x.value for x in app.markdown)
+    assert any('🔴 2026/12/17' in x.value for x in app.markdown)
