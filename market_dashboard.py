@@ -19,6 +19,7 @@ import twd_fx
 import tw_govbond
 import tw_foreign_flow
 import lunar_cycle as lc
+import cycle_turning_radar as ctpr
 
 
 def _fresh_module(mod):
@@ -812,8 +813,8 @@ def calculate_hurst_exponent(time_series, max_lag=100):
 # ==========================================
 # 4. 介面分頁 (依大至小宏觀視野重組)
 # ==========================================
-t_cycle, t_wave, t_ind, t_war, t_hurst, t1, t3, t5, t_crash, t2, t_ptt, t4 = st.tabs([
-    "🗓️ 歷史週期", "🌊 長波環境儀", "🏭 週期×產業", "⚔️ 戰爭週期雷達", "📊 赫斯特循環", "💀 AI 資金",
+t_cycle, t_wave, t_ind, t_war, t_hurst, t_ctpr, t1, t3, t5, t_crash, t2, t_ptt, t4 = st.tabs([
+    "🗓️ 歷史週期", "🌊 長波環境儀", "🏭 週期×產業", "⚔️ 戰爭週期雷達", "📊 赫斯特循環", "🔮 時間轉折雷達", "💀 AI 資金",
     "🚀 風險雷達", "📈 主要市場", "🚨 極端背離雷達", "🇹🇼 台股戰略", "🌡️ 股民溫度計", "💎 半導體"
 ])
 
@@ -1896,6 +1897,9 @@ with t_war:
         st.warning("避險資產數據載入中...")
 
 # --- Tab 3: 📊 赫斯特能量循環儀 (原 Tab 10) ---
+with t_ctpr:
+    ctpr.render(st, sp500_hist_df)
+
 with t_hurst:
     st.error("## 📊 赫斯特能量循環儀 (綜合重力波升級版)")
     st.caption("基於 J.M. Hurst 疊加原理 (Principle of Summation)。真實計算 40週、20週、80天 三大主導循環的動能，合成為「綜合循環能量波」，秒判大趨勢重力。")
