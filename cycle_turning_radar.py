@@ -1,49 +1,80 @@
-"""Experimental Streamlit panel. Data is supplied by the existing dashboard."""
+"""CTPR V0.4: time-alert-first presentation; unchanged V0.3 model."""
 import pandas as pd
-from cycle_turning_engine import forecast, walk_forward, Config, score_legs
+from cycle_turning_engine import forecast, Config, score_legs
 
+LEAD_DAYS = 7
+COLUMNS = ['類型','起日','中心日','迄日','提醒','共振']
+
+def alert_calendar(f, cfg):
+    dates = pd.bdate_range(f['asof'], periods=cfg.horizon+1)
+    rows=[]
+    for e in f['events'].itertuples():
+        rows.append({'類型':'轉折候選','起日':dates[max(0,e.offset-cfg.tolerance)].date(),
+                     '中心日':dates[e.offset].date(),'迄日':dates[min(cfg.horizon,e.offset+cfg.tolerance)].date(),
+                     '提醒':'留意上漲後轉弱／回檔' if e.direction=='top' else '留意下跌後轉強／反彈',
+                     '共振':f'{e.votes}/{e.total}'})
+    if len(f['paths'].columns)>=cfg.min_votes:
+        for leg in score_legs(f['mean'],f['mean'],cfg):
+            rows.append({'類型':'候選波段','起日':dates[leg['start']].date(),'中心日':None,
+                         '迄日':dates[leg['end']].date(),'提醒':'留意上漲／反彈' if leg['direction']=='up' else '留意下跌／回檔',
+                         '共振':'—'})
+    return pd.DataFrame(rows,columns=COLUMNS).sort_values(['起日','類型'],kind='stable').reset_index(drop=True)
+
+def alert_status(start,end,today,lead=LEAD_DAYS):
+    days=(start-today).days
+    if today>end: return '已過期'
+    if days<=0: return '觀察窗內'
+    if days<=lead: return '即將進入'
+    return '尚未到期'
 
 def render(st, close):
-    st.header('🔮 時間轉折雷達｜研究版')
-    st.caption('Allen 公開方法啟發的獨立近似模型；不是原版 HRF。只研究方向及時間，不預測點位。')
-    st.warning('尚未取得獨立樣本外證據。共振票數不代表成功機率；日期以工作日估算，未扣除交易所休市日。')
+    st.header('🔮 時間轉折雷達｜時間提醒')
+    st.caption('Allen 公開方法啟發的獨立近似模型；不是原版 HRF。以日期及候選市場現象為主，不預測點位。')
+    st.warning('研究觀察工具：歷史轉折命中率 27.72%，隨機基準 29.58%，尚未建立預測優勢。日期為工作日估計，未扣除交易所休市日。')
     if not isinstance(close,pd.Series) or close.empty:
-        st.info('缺少標普日線資料，暫不產生預測。'); return
-    cutoff=pd.Timestamp.now(tz='America/New_York').tz_localize(None).normalize()-pd.Timedelta(days=1)
-    cfg=Config(horizon=st.selectbox('推演交易日數', [22,44,65], index=2,key='ctpr_horizon'))
+        st.info('缺少標普日線資料，暫不產生提醒。'); return
+    today=pd.Timestamp.now(tz='America/New_York').date()
+    cutoff=pd.Timestamp(today)-pd.Timedelta(days=1)
+    cfg=Config(horizon=st.selectbox('觀察範圍（交易日）',[22,44,65],index=2,key='ctpr_horizon'))
     try:
         f=forecast(close,asof=cutoff,cfg=cfg)
     except ValueError as exc:
         st.info(f'資料不足或不合規：{exc}'); return
-    st.caption(f'最後使用完整日線：{f["asof"].date()}；近20日標準化報酬：{f["trend_20"]:.2f}')
-    if f['paths'].empty:
-        st.info('無合格歷史波形；不強制輸出轉折。')
+    st.caption(f'最後完整日線：{f["asof"].date()}｜狀態基準：美東日期 {today}｜提前 {LEAD_DAYS} 個日曆天提示')
+    rows=alert_calendar(f,cfg)
+    rows['狀態']=[alert_status(a,b,today) for a,b in zip(rows['起日'],rows['迄日'])]
+    rows['距起日（日曆天）']=[max(0,(a-today).days) for a in rows['起日']]
+    live=rows.loc[rows['狀態']!='已過期']
+    active=live.loc[live['狀態']=='觀察窗內']
+    near=live.loc[live['狀態']=='即將進入']
+    st.subheader('📣 今日提醒')
+    if not active.empty:
+        st.warning('目前位於候選觀察窗：'+'；'.join(active['提醒'].unique()))
+    elif not near.empty:
+        st.warning('即將進入候選觀察窗：'+'；'.join(near['提醒'].unique()))
     else:
-        dates=pd.bdate_range(f['asof'],periods=cfg.horizon+1)
-        chart=f['paths'].copy(); chart['等權綜合']=f['mean']; chart.index=dates
-        st.line_chart(chart)
-        st.caption('縱軸：各歷史波形的累積對數報酬 / 該波形日報酬標準差。不是指數點數。')
-        st.dataframe(f['candidates'],hide_index=True)
-        if len(f['paths'].columns)>=cfg.min_votes:
-            legs=score_legs(f['mean'],f['mean'],cfg)
-            st.subheader('候選波段路徑（非價格預測）')
-            st.dataframe([{'估計起日':dates[x['start']].date(), '估計迄日':dates[x['end']].date(), '方向':'上漲／反彈' if x['direction']=='up' else '下跌／回檔'} for x in legs],hide_index=True)
-        e=f['events'].copy()
-        if e.empty:
-            st.info('沒有符合最低票數的轉折時間窗。')
+        st.info('目前無進入或即將進入的候選觀察窗；不代表市場安全。')
+    future=live.loc[live['起日']>today]
+    st.subheader('⏳ 下一個時間提醒')
+    if future.empty:
+        st.info('本次推演沒有下一個候選時間窗。')
+    else:
+        e=future.iloc[0]
+        st.metric('距下一觀察窗（日曆天）',int(e['距起日（日曆天）']))
+        st.write(f"**{e['起日']} ～ {e['迄日']}｜{e['提醒']}**")
+        if pd.notna(e['中心日']): st.caption(f"候選中心日：{e['中心日']}；共振 {e['共振']}（非機率）")
+    st.subheader('📅 未來事件日曆')
+    if live.empty: st.info('沒有符合模型條件的候選事件。')
+    else: st.dataframe(live[['狀態','類型','起日','中心日','迄日','提醒','距起日（日曆天）','共振']],hide_index=True)
+    st.caption('提醒於頁面載入或重新整理時更新；不發送 LINE、Email 或背景推播。每日重算的候選日期可變動，不是固定預告。')
+    with st.expander('歷史波形與週期依據（輔助參考）',expanded=False):
+        if f['paths'].empty: st.info('無合格歷史波形。')
         else:
-            e['估計中心日']=[dates[i].date() for i in e.offset]
-            e['估計起日']=[dates[max(0,i-cfg.tolerance)].date() for i in e.offset]
-            e['估計迄日']=[dates[min(cfg.horizon,i+cfg.tolerance)].date() for i in e.offset]
-            e['候選現象']=e.direction.map({'top':'上漲後轉弱／回檔觀察','bottom':'下跌後轉強／反彈觀察'})
-            st.dataframe(e[['估計起日','估計中心日','估計迄日','候選現象','votes','total','cycles']],hide_index=True)
-    st.subheader('歷史前推｜開發證據')
-    if st.button('執行歷史前推（2000年起）',key='ctpr_validate'):
-        try:
-            hist=close.loc[pd.to_datetime(close.index).tz_localize(None).normalize()<=cutoff]
-            r=walk_forward(hist,'2000-01-01',cfg=cfg,stride=cfg.horizon)
-            if r.empty: st.info('無可評估區間'); return
-            n=int(r.forecasts.sum()); actual=int(r.actual_turns.sum()); hit=int(r.hits.sum())
-            st.write({'區間數':len(r),'預警數':n,'命中數':hit,'實際轉折數':actual,'隨機日期期望命中':float(r.random_hits.sum()),'預警命中率':hit/n if n else None,'捕捉率':hit/actual if actual else None,'波段命中率':float(r.leg_hits.sum()/r.legs.sum()) if r.legs.sum() else None,'區間方向命中率':float(r.direction_hit.mean()),'平均路徑相關':float(r.path_corr.mean())})
-            st.dataframe(r,hide_index=True)
-        except ValueError as exc: st.info(str(exc))
+            dates=pd.bdate_range(f['asof'],periods=cfg.horizon+1)
+            chart=f['paths'].copy(); chart['等權綜合']=f['mean']; chart.index=dates
+            st.line_chart(chart)
+            st.caption('標準化歷史波形，非價格或報酬率預測。')
+            st.dataframe(f['candidates'],hide_index=True)
+    with st.expander('已結案的歷史研究證據',expanded=False):
+        st.write('V0.3：104 個前推區間；101 次轉折提醒、28 次命中；隨機期望 29.88 次。未建立預測優勢。保留原始研究結果，不重新最佳化。')
+        st.markdown('[原始研究報告](https://github.com/wind750/Fundraising-Event-Tracking-Platform/actions/runs/50011874698)')
