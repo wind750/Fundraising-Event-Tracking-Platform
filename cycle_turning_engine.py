@@ -33,7 +33,7 @@ def clean(close):
     s = pd.to_numeric(s, errors='coerce')
     if not np.isfinite(s).all() or (s <= 0).any():
         raise ValueError('Invalid or missing close')
-    if (s.index.dayofweek > 4).any():
+    if (s.index.day_of_week > 4).any():
         raise ValueError('Expected weekday equity sessions')
     return s
 

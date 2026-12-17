@@ -1,0 +1,29 @@
+name: CTPR market research
+on:
+  push:
+    branches: ['feature/financial-dashboard-ci']
+    paths:
+      - 'cycle_turning_engine.py'
+      - 'research/ctpr/**'
+      - '.github/workflows/ctpr-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - name: Execute fixed development evaluation
+        run: python -m research.ctpr.evaluate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctpr-development-report
+          path: ctpr-report/
+          if-no-files-found: warn
