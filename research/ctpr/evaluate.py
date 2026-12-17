@@ -19,7 +19,17 @@ def main():
     if len(s)<10000 or s.index[0]>pd.Timestamp("1966-01-01") or s.index[-1]!=cutoff:
         raise RuntimeError(f"DATA COLLECTION FAILURE: insufficient coverage {len(s)} {s.index.min()} {s.index.max()}")
     gaps=(s.index[1:]-s.index[:-1]).days
-    if gaps.max()>10:
+    gap_table=pd.DataFrame({"previous":s.index[:-1],"next":s.index[1:],"calendar_days":gaps})
+    flagged=gap_table.loc[gap_table.calendar_days>10]
+    flagged.to_csv(out/"data-gaps.csv",index=False)
+    audit=dict(symbol="^GSPC",first=str(s.index[0].date()),last=str(s.index[-1].date()),
+               observations=len(s),max_gap_calendar_days=int(gaps.max()),
+               flagged_gaps=len(flagged),data_sha256=hashlib.sha256(s.to_csv(header=True).encode()).hexdigest(),
+               status="DATA_COLLECTION_FAILURE" if len(flagged) else "coarse_gap_check_pass")
+    (out/"data-audit.json").write_text(json.dumps(audit,indent=2),encoding="utf-8")
+    print(json.dumps(audit,indent=2),flush=True)
+    print(flagged.to_string(index=False),flush=True)
+    if len(flagged):
         raise RuntimeError("DATA COLLECTION FAILURE: gap exceeds 10 calendar days")
     cfg=Config()
     data=s.to_csv(header=True).encode()
