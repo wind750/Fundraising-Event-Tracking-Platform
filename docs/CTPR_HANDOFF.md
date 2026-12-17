@@ -4,12 +4,12 @@
 
 ## 1. Canonical source / 版本
 - Repo: https://github.com/wind750/Fundraising-Event-Tracking-Platform
-- 正式分支 main：7ec9504022c3ae008893b57d7c482d55aeb68501（交接時實際查核）
-- Streamlit 入口 market_dashboard.py；既有部署綁定 main（先前使用者畫面已確認 V0.4 上線，V0.4.1 畫面尚未取得複驗）。
+- 正式開發及部署分支為 main；V0.4.1 程式基準：7ec9504022c3ae008893b57d7c482d55aeb68501。本次文件更新前 main 為 103bcc341a292d1a696d7835e3dd35a369771d49，僅新增交接文件；後續開工仍須重新核對遠端最新 SHA。
+- Streamlit 入口 market_dashboard.py；既有部署綁定 main。2026-12-17 已完成正式站台 V0.4.1 畫面與全部 13 個分頁驗收，詳見第 5 節。
 - PR #1：V0.3 初始雷達與 CI，merge b10d443；#2：V0.4 提醒優先，merge 1bea514；#3：移除主畫面警示橫幅、紅漲綠跌，merge 7ec9504。
 - main CI 已完成 SUCCESS：124 passed, 6 warnings in 9.02s。
   https://github.com/wind750/Fundraising-Event-Tracking-Platform/actions/runs/50017394056
-- 不把本交接文件所在分支當作正式部署分支。
+- 交接文件原始來源為 handoff/financial-dashboard-2026-12-17；已於 103bcc3 提交至 main，該次文件提交的 CI 亦為 SUCCESS：https://github.com/wind750/Fundraising-Event-Tracking-Platform/actions/runs/50033114193 。交接分支不作為正式部署分支。
 
 ## 2. 已完成及使用者要求
 - 新增「🔮 時間轉折雷達」於赫斯特循環之後、AI 資金之前，其他 Tab 不改動。
@@ -37,9 +37,15 @@
 - 原始報告：https://github.com/wind750/Fundraising-Event-Tracking-Platform/actions/runs/50011874698
 - Artifact：https://github.com/wind750/Fundraising-Event-Tracking-Platform/actions/runs/50011874698/artifacts/17094713867
 
-## 5. 交接後唯一未完成的驗收
-- V0.4.1 正式 main 源碼確認已移除橫幅且配色正確；main CI 124/124 PASS。
-- 正式 Streamlit 實際載入 V0.4.1 畫面尚未有新截圖確認。重新整理後確認黃色橫幅消失、日期卡紅漲綠跌、其他 Tab 正常顯示。未實際驗證前不可宣稱整站 UI PASS。
+## 5. 本機同步與正式 Streamlit 驗收（2026-12-17 已完成）
+- 本機專案：D:\Gemini Antigravity\金融戰情室。同步前 main 為 55b164b218d4497b3ad341f21d508ca228ebce2d，工作目錄乾淨；以 git fetch --no-tags origin main 及 git merge --ff-only origin/main 安全同步至 V0.4.1 程式基準 7ec9504022c3ae008893b57d7c482d55aeb68501，未建立合併提交。
+- 隨後將交接文件單獨提交為 103bcc341a292d1a696d7835e3dd35a369771d49 並推送 main；實查本機 HEAD、origin/main 與 git ls-remote origin refs/heads/main 一致，工作目錄乾淨。
+- V0.4.1 正式 main 源碼及 CI 已通過；原始 CI 日誌為 124 passed, 6 warnings in 9.02s（第 1 節連結）。
+- 正式站台：https://fundraising-event-tracking-platform-7zcyy237c9j66vetdyvysn.streamlit.app/ 。以新的瀏覽器分頁重新載入，畫面最後更新時間（台灣）為 2026-12-17 17:21:17；實際讀取 DOM／無障礙樹並檢視截圖，不以 AppTest 或健康端點代替正式畫面驗收。
+- 時間轉折雷達驗收 PASS：黃色歷史命中率橫幅已移除，日期估算限制仍顯示；模型日期卡及 Allen 固定參考卡皆符合台灣紅漲綠跌。實際畫面例：🟢 2027-02-19～02-25「留意上漲後轉弱／回檔」、🟢 2027-02-23～03-01「留意下跌／回檔」、🔴 2027-03-01～03-17「留意上漲／反彈」；Allen 12/17 低點參考為紅色、12/23 高點參考為綠色。
+- 全部 13 個分頁均逐一切換驗收 PASS：歷史週期、長波環境儀、週期×產業、戰爭週期雷達、赫斯特循環、時間轉折雷達、AI 資金、風險雷達、主要市場、極端背離雷達、台股戰略、股民溫度計、半導體。當次預設狀態下主要內容、圖表或表格正常顯示，未見 Python 程式例外，瀏覽器 console error 紀錄為空。
+- 驗收證據為本次接手對話中的 Git 指令輸出、正式站台 DOM／無障礙樹與截圖，未另存截圖檔案。範圍為當次預設狀態的分頁載入及雷達配色，未涵蓋所有篩選器組合、外部資料正確性稽核或未來部署；不代表模型預測能力驗證。
+- 原待驗收的 V0.4.1 正式畫面項目已結案。同步及驗收期間未自行修改程式、未變更演算法或參數，未觸發 Allen 市場研究流程。
 - 6 項既有測試警告未在本次改版處理，屬非阻塞項。完整主程式瀏覽器渲染不同於 AppTest 或健康端點測試。
 - 無其他開發需求排隊；等待新的明確任務，不自動發起研究或改版。
 
