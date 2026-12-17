@@ -3,6 +3,19 @@ import pandas as pd
 from cycle_turning_engine import forecast, Config, score_legs
 
 LEAD_DAYS = 7
+
+
+def direction_marker(direction):
+    return {'up':'🔴','down':'🟢'}.get(direction,'⚪')
+
+
+def reminder_marker(text):
+    # Classify the candidate move, not the preceding trend.
+    if text in ('留意上漲後轉弱／回檔','留意下跌／回檔'):
+        return direction_marker('down')
+    if text in ('留意下跌後轉強／反彈','留意上漲／反彈'):
+        return direction_marker('up')
+    return direction_marker(None)
 COLUMNS = ['類型','起日','中心日','迄日','提醒','共振']
 
 def alert_calendar(f, cfg):
@@ -43,7 +56,7 @@ def render_reference(st):
     st.caption('來源：使用者提供的 2026/12/15 錄製、12/16 預測摘要圖卡。下列日期保留原意，非本模型輸出，未獨立核對影片；省略價格目標及機率。')
     for period,title,detail,kind in ALLEN_REFERENCE:
         with st.container(border=True):
-            st.markdown(f"**{'🔴' if kind=='down' else '🟢'} {period}｜{title}**")
+            st.markdown(f"**{direction_marker(kind)} {period}｜{title}**")
             st.write(detail)
     st.caption('固定歷史版本，非即時 Allen 更新；「前後」「月中」「月初」「見底後」均不另造確切日期。')
 
@@ -53,7 +66,7 @@ def render_timeline(st, rows):
         st.info('沒有符合模型條件的候選事件；空白期間不代表市場安全。')
         return
     for _,e in rows.iterrows():
-        kind='🔴' if ('回檔' in e['提醒'] or '下跌' in e['提醒'] and '反彈' not in e['提醒']) else '🟢'
+        kind=reminder_marker(e['提醒'])
         with st.container(border=True):
             st.markdown(f"**{kind} {e['起日']} ～ {e['迄日']}｜{e['提醒']}**")
             if pd.notna(e['中心日']):
@@ -66,7 +79,7 @@ def render_timeline(st, rows):
 def render(st, close):
     st.header('🔮 時間轉折雷達｜時間提醒')
     st.caption('Allen 公開方法啟發的獨立近似模型；不是原版 HRF。以日期及候選市場現象為主，不預測點位。')
-    st.warning('研究觀察工具：歷史轉折命中率 27.72%，隨機基準 29.58%，尚未建立預測優勢。日期為工作日估計，未扣除交易所休市日。')
+    st.caption('🔴 上漲／反彈／轉強　🟢 下跌／回檔／轉弱｜日期以工作日估算，未扣除交易所休市日。')
     if not isinstance(close,pd.Series) or close.empty:
         st.info('缺少標普日線資料，暫不產生模型提醒。'); render_reference(st); return
     today=pd.Timestamp.now(tz='America/New_York').date()
@@ -85,9 +98,9 @@ def render(st, close):
     near=live.loc[live['狀態']=='即將進入']
     st.subheader('📣 今日提醒')
     if not active.empty:
-        st.warning('目前位於候選觀察窗：'+'；'.join(active['提醒'].unique()))
+        st.markdown('**目前位於候選觀察窗：** '+'；'.join(f'{reminder_marker(x)} {x}' for x in active['提醒'].unique()))
     elif not near.empty:
-        st.warning('即將進入候選觀察窗：'+'；'.join(near['提醒'].unique()))
+        st.markdown('**即將進入候選觀察窗：** '+'；'.join(f'{reminder_marker(x)} {x}' for x in near['提醒'].unique()))
     else:
         st.info('目前無進入或即將進入的候選觀察窗；不代表市場安全。')
     future=live.loc[live['起日']>today]
@@ -97,7 +110,7 @@ def render(st, close):
     else:
         e=future.iloc[0]
         st.metric('距下一觀察窗（日曆天）',int(e['距起日（日曆天）']))
-        st.write(f"**{e['起日']} ～ {e['迄日']}｜{e['提醒']}**")
+        st.markdown(f"**{reminder_marker(e['提醒'])} {e['起日']} ～ {e['迄日']}｜{e['提醒']}**")
         if pd.notna(e['中心日']): st.caption(f"候選中心日：{e['中心日']}；共振 {e['共振']}（非機率）")
     render_timeline(st, live)
     render_reference(st)
@@ -111,5 +124,5 @@ def render(st, close):
             st.caption('標準化歷史波形，非價格或報酬率預測。')
             st.dataframe(f['candidates'],hide_index=True)
     with st.expander('已結案的歷史研究證據',expanded=False):
-        st.write('V0.3：104 個前推區間；101 次轉折提醒、28 次命中；隨機期望 29.88 次。未建立預測優勢。保留原始研究結果，不重新最佳化。')
+        st.write('V0.3：104 個前推區間；101 次轉折提醒、28 次命中（27.72%）；隨機期望 29.88 次（29.58%）。未建立預測優勢。保留原始研究結果，不重新最佳化。')
         st.markdown('[原始研究報告](https://github.com/wind750/Fundraising-Event-Tracking-Platform/actions/runs/50011874698)')
