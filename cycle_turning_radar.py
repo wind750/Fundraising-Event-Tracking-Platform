@@ -27,19 +27,55 @@ def alert_status(start,end,today,lead=LEAD_DAYS):
     if days<=lead: return '即將進入'
     return '尚未到期'
 
+# User-supplied summary card, recorded Dec 15 / forecast Dec 16, 2026.
+# Literal time descriptions are retained; vague dates are not converted to exact windows.
+ALLEN_REFERENCE = (
+    ('2026/12/10 ～ 12/15','短線回檔尋求支撐','留意回測支撐與止跌跡象。','down'),
+    ('2026/12/17 前後','短線回測低點','留意震盪測試低點及反彈契機。','up'),
+    ('2026/12/23 前後','聖誕節前波段反彈高點','留意反彈高點與漲勢轉弱。','down'),
+    ('2027/01/07 前後','B 波反彈終點／波段高點','留意反彈結束及下一階段修正風險。','down'),
+    ('2027/01 月中 ～ 03 月初','C 波深幅修正段','留意持續回檔及波段下跌風險。','down'),
+    ('2027/03 月見底後','長線上漲情境','留意止跌確認後的轉強；圖卡未指定確切見底日期。','up'),
+)
+
+def render_reference(st):
+    st.subheader('📌 Allen 日期劇本｜原始圖卡參考')
+    st.caption('來源：使用者提供的 2026/12/15 錄製、12/16 預測摘要圖卡。下列日期保留原意，非本模型輸出，未獨立核對影片；省略價格目標及機率。')
+    for period,title,detail,kind in ALLEN_REFERENCE:
+        with st.container(border=True):
+            st.markdown(f"**{'🔴' if kind=='down' else '🟢'} {period}｜{title}**")
+            st.write(detail)
+    st.caption('固定歷史版本，非即時 Allen 更新；「前後」「月中」「月初」「見底後」均不另造確切日期。')
+
+def render_timeline(st, rows):
+    st.subheader('📅 未來事件日曆｜模型候選行情劇本')
+    if rows.empty:
+        st.info('沒有符合模型條件的候選事件；空白期間不代表市場安全。')
+        return
+    for _,e in rows.iterrows():
+        kind='🔴' if ('回檔' in e['提醒'] or '下跌' in e['提醒'] and '反彈' not in e['提醒']) else '🟢'
+        with st.container(border=True):
+            st.markdown(f"**{kind} {e['起日']} ～ {e['迄日']}｜{e['提醒']}**")
+            if pd.notna(e['中心日']):
+                st.write(f"候選轉折中心日：{e['中心日']}｜共振 {e['共振']}（非機率）")
+            else:
+                st.write('候選波段期間；留意市場是否出現上述方向，非確定轉折。')
+            st.caption(f"{e['類型']}｜{e['狀態']}｜距起日 {e['距起日（日曆天）']} 個日曆天")
+    st.caption('按估計起日排序；轉折時間窗與候選波段可重疊，並非兩個獨立訊號。')
+
 def render(st, close):
     st.header('🔮 時間轉折雷達｜時間提醒')
     st.caption('Allen 公開方法啟發的獨立近似模型；不是原版 HRF。以日期及候選市場現象為主，不預測點位。')
     st.warning('研究觀察工具：歷史轉折命中率 27.72%，隨機基準 29.58%，尚未建立預測優勢。日期為工作日估計，未扣除交易所休市日。')
     if not isinstance(close,pd.Series) or close.empty:
-        st.info('缺少標普日線資料，暫不產生提醒。'); return
+        st.info('缺少標普日線資料，暫不產生模型提醒。'); render_reference(st); return
     today=pd.Timestamp.now(tz='America/New_York').date()
     cutoff=pd.Timestamp(today)-pd.Timedelta(days=1)
     cfg=Config(horizon=st.selectbox('觀察範圍（交易日）',[22,44,65],index=2,key='ctpr_horizon'))
     try:
         f=forecast(close,asof=cutoff,cfg=cfg)
     except ValueError as exc:
-        st.info(f'資料不足或不合規：{exc}'); return
+        st.info(f'資料不足或不合規：{exc}'); render_reference(st); return
     st.caption(f'最後完整日線：{f["asof"].date()}｜狀態基準：美東日期 {today}｜提前 {LEAD_DAYS} 個日曆天提示')
     rows=alert_calendar(f,cfg)
     rows['狀態']=[alert_status(a,b,today) for a,b in zip(rows['起日'],rows['迄日'])]
@@ -63,9 +99,8 @@ def render(st, close):
         st.metric('距下一觀察窗（日曆天）',int(e['距起日（日曆天）']))
         st.write(f"**{e['起日']} ～ {e['迄日']}｜{e['提醒']}**")
         if pd.notna(e['中心日']): st.caption(f"候選中心日：{e['中心日']}；共振 {e['共振']}（非機率）")
-    st.subheader('📅 未來事件日曆')
-    if live.empty: st.info('沒有符合模型條件的候選事件。')
-    else: st.dataframe(live[['狀態','類型','起日','中心日','迄日','提醒','距起日（日曆天）','共振']],hide_index=True)
+    render_timeline(st, live)
+    render_reference(st)
     st.caption('提醒於頁面載入或重新整理時更新；不發送 LINE、Email 或背景推播。每日重算的候選日期可變動，不是固定預告。')
     with st.expander('歷史波形與週期依據（輔助參考）',expanded=False):
         if f['paths'].empty: st.info('無合格歷史波形。')
