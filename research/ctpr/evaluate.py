@@ -22,15 +22,22 @@ def main():
     gap_table=pd.DataFrame({"previous":s.index[:-1],"next":s.index[1:],"calendar_days":gaps})
     flagged=gap_table.loc[gap_table.calendar_days>10]
     flagged.to_csv(out/"data-gaps.csv",index=False)
+    # Federal Reserve History: March 15 was the first trading day after the extended closure.
+    # https://www.federalreservehistory.org/essays/emergency-banking-act-of-1933
+    known=(flagged.previous.eq(pd.Timestamp("1933-03-03")) &
+           flagged.next.eq(pd.Timestamp("1933-03-15")))
+    flagged=flagged.assign(verified_closure=known)
+    flagged.to_csv(out/"data-gaps.csv",index=False)
+    unknown=flagged.loc[~known]
     audit=dict(symbol="^GSPC",first=str(s.index[0].date()),last=str(s.index[-1].date()),
                observations=len(s),max_gap_calendar_days=int(gaps.max()),
                flagged_gaps=len(flagged),data_sha256=hashlib.sha256(s.to_csv(header=True).encode()).hexdigest(),
-               status="DATA_COLLECTION_FAILURE" if len(flagged) else "coarse_gap_check_pass")
+               status="DATA_COLLECTION_FAILURE" if len(unknown) else "coarse_gap_check_pass", verified_closures=int(known.sum()), unknown_gaps=len(unknown))
     (out/"data-audit.json").write_text(json.dumps(audit,indent=2),encoding="utf-8")
     print(json.dumps(audit,indent=2),flush=True)
     print(flagged.to_string(index=False),flush=True)
-    if len(flagged):
-        raise RuntimeError("DATA COLLECTION FAILURE: gap exceeds 10 calendar days")
+    if len(unknown):
+        raise RuntimeError("DATA COLLECTION FAILURE: unverified gap exceeds 10 calendar days")
     cfg=Config()
     data=s.to_csv(header=True).encode()
     r=walk_forward(s,"2000-01-01",cfg=cfg,stride=65)
