@@ -46,6 +46,25 @@ def test_reference_dates_are_separate_and_literal():
         '2026/12/10 ～ 12/15','2026/12/17 前後','2026/12/23 前後',
         '2027/01/07 前後','2027/01 月中 ～ 03 月初','2027/03 月見底後']
 
+def test_nasdaq_reference_is_literal_and_shown_before_older_card():
+    from cycle_turning_radar import ALLEN_NASDAQ_REFERENCE
+    assert [(x[0],x[3]) for x in ALLEN_NASDAQ_REFERENCE]==[
+        ('2026/12/14 ～ 12/16',None),('至 2027/01 月初','up'),
+        ('2027/02 月底 ～ 03 月初','down'),('2027 年底','down'),('2033 年附近','down')]
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_string("""
+import streamlit as st
+from cycle_turning_radar import render_reference
+render_reference(st)
+""").run(timeout=30)
+    assert not app.exception
+    heads=[x.value for x in app.subheader]
+    assert 'Nasdaq' in heads[0] and '12/15 錄製' in heads[1]
+    text=[x.value for x in app.markdown]
+    assert any('⚪ 2026/12/14' in x for x in text)
+    assert any('🔴 至 2027/01 月初' in x for x in text)
+    assert any('🟢 2027/02 月底' in x for x in text)
+
 def test_reference_visible_when_model_data_unavailable():
     from streamlit.testing.v1 import AppTest
     app=AppTest.from_string("""

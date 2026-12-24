@@ -51,14 +51,31 @@ ALLEN_REFERENCE = (
     ('2027/03 月見底後','長線上漲情境','留意止跌確認後的轉強；圖卡未指定確切見底日期。','up'),
 )
 
-def render_reference(st):
-    st.subheader('📌 Allen 日期劇本｜原始圖卡參考')
-    st.caption('來源：使用者提供的 2026/12/15 錄製、12/16 預測摘要圖卡。下列日期保留原意，非本模型輸出，未獨立核對影片；省略價格目標及機率。')
-    for period,title,detail,kind in ALLEN_REFERENCE:
+# User-supplied Nasdaq summary card (2/3), recorded Dec 22 / forecast Dec 23, 2026.
+# Same rule: literal time descriptions only. kind=None -> neutral trigger, no direction.
+ALLEN_NASDAQ_REFERENCE = (
+    ('2026/12/14 ～ 12/16','關鍵轉折觸發｜雙行星逆順行轉換','土星結束逆行、木星開始逆行；搭配 97 交易日循環，圖卡稱吻合 7 月與去年 10 月急漲。',None),
+    ('至 2027/01 月初','反彈窗口仍未結束','預期溫和走高，有機會再急拉一段洗掉空方；圖卡同時認為反彈力道漸近尾聲。','up'),
+    ('2027/02 月底 ～ 03 月初','與標普同步回檔見低點','預期將跌破 12 月低點，與標普同步修正。','down'),
+    ('2027 年底','長線回檔','雖有回檔，但圖卡認為仍非大熊市起點（60 年與 37 年循環對照）。','down'),
+    ('2033 年附近','長線大空頭','圖卡預估真正大空頭在此附近才展開（60 年與 37 年循環對照）。','down'),
+)
+
+def render_reference_cards(st, items):
+    for period,title,detail,kind in items:
         with st.container(border=True):
             st.markdown(f"**{direction_marker(kind)} {period}｜{title}**")
             st.write(detail)
-    st.caption('固定歷史版本，非即時 Allen 更新；「前後」「月中」「月初」「見底後」均不另造確切日期。')
+
+def render_reference(st):
+    st.subheader('📌 Allen 納斯達克 Nasdaq 劇本｜最新圖卡參考')
+    st.caption('來源：使用者提供的 2026/12/22 錄製、12/23 預測摘要圖卡（2/3，科技股與週期專場）。日期保留原意，非本模型輸出，未獨立核對影片。')
+    st.write('技術面特徵：反彈力道漸近尾聲。前 4 天強於標普，12/22 拉回卻比標普弱。')
+    render_reference_cards(st, ALLEN_NASDAQ_REFERENCE)
+    st.subheader('📌 Allen 日期劇本｜12/15 錄製版原始圖卡參考')
+    st.caption('來源：使用者提供的 2026/12/15 錄製、12/16 預測摘要圖卡。下列日期保留原意，非本模型輸出，未獨立核對影片；省略價格目標及機率。')
+    render_reference_cards(st, ALLEN_REFERENCE)
+    st.caption('以上兩份圖卡皆為固定歷史版本，非即時 Allen 更新；「前後」「月中」「月初」「月底」「附近」「見底後」均不另造確切日期。')
 
 def render_timeline(st, rows):
     st.subheader('📅 未來事件日曆｜模型候選行情劇本')

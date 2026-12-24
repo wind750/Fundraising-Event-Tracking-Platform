@@ -47,6 +47,7 @@ ptt_th = _fresh_module(ptt_th)
 twd_fx = _fresh_module(twd_fx)
 tw_govbond = _fresh_module(tw_govbond)
 tw_foreign_flow = _fresh_module(tw_foreign_flow)
+ctpr = _fresh_module(ctpr)
 
 # ==========================================
 # 1. 系統設定
